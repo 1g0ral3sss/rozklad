@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Адмінка розкладу</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&display=swap&subset=cyrillic">
+<style>
+:root {
+  --paper: #f2f4ef; --card: #fbfcf9; --ink: #1b2430; --mute: #667085; --rule: #cfd6ca;
+  --brass: #a45f00; --danger: #b42318; --ok: #1a7f4b;
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #10151b; --card: #171e26; --ink: #e7ebef; --mute: #93a0ae; --rule: #2b3541; --brass: #f0b45a; --danger: #ff8a80; --ok: #6fd3a0; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.4 var(--font); }
+main { max-width: 62rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
+h1 { font-size: 1.25rem; margin: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .5rem 0 1rem; }
+.bar .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#status { font-size: .875rem; color: var(--mute); min-height: 1.2em; }
+#status.err { color: var(--danger); } #status.ok { color: var(--ok); }
+
+button, input, select { font: inherit; color: inherit; }
+button { border: 2px solid var(--ink); background: transparent; border-radius: .55rem; padding: .4rem .8rem; font-weight: 700; cursor: pointer; }
+button.primary { background: var(--ink); color: var(--paper); }
+button.danger { border-color: var(--danger); color: var(--danger); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--brass); outline-offset: 1px; }
+input, select { background: var(--card); border: 1px solid var(--rule); border-radius: .45rem; padding: .4rem .5rem; min-width: 0; }
+
+.tabs, .days { display: flex; gap: .35rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.tabs button, .days button { border-color: var(--rule); }
+.tabs button[aria-pressed="true"], .days button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; font-size: .8125rem; color: var(--mute); padding: 0 .35rem .35rem; }
+td { padding: .25rem .35rem; vertical-align: middle; }
+td input, td select { width: 100%; }
+td.n input, td.g input { width: 3.6rem; }
+.scroll { overflow-x: auto; }
+.empty { color: var(--mute); }
+
+.login { max-width: 22rem; margin: 18vh auto 0; display: grid; gap: .75rem; }
+.login input { padding: .6rem .7rem; }
+label.field { display: grid; gap: .25rem; max-width: 28rem; margin-bottom: 1rem; }
+.hint { color: var(--mute); font-size: .875rem; margin: .25rem 0 1rem; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script>
+const DAYS = [null, "Пн", "Вт", "Ср", "Чт", "Пт"];
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  let value;
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "value") value = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  if (value !== undefined) el.value = value;
+  return el;
+}
+
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: "same-origin",
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || `Помилка ${r.status}`), { status: r.status });
+  return data;
+}
+
+const state = { doc: null, base: null, dirty: false, tab: "lessons", cls: null, day: 1, busy: false };
+
+function status(text, kind = "") {
+  const el = $("#status");
+  if (el) { el.textContent = text; el.className = kind; }
+}
+
+function markDirty() {
+  state.dirty = true;
+  const save = $("#save");
+  if (save) save.disabled = false;
+  status("Є незбережені зміни");
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (state.dirty) { e.preventDefault(); e.returnValue = ""; }
+});
+
+/* ---------- login ---------- */
+
+function renderLogin(message = "") {
+  const pass = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Пароль", required: true });
+  const err = h("p", { class: "hint", role: "alert", style: "color:var(--danger)" }, message);
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/login", "POST", { password: pass.value });
+      await boot();
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
+  $("#app").replaceChildren(h("div", { class: "login" },
+    h("h1", {}, "Адмінка розкладу"),
+    h("form", { onsubmit: submit, style: "display:grid;gap:.75rem" }, pass, h("button", { class: "primary", type: "submit" }, "Увійти")),
+    err));
+  pass.focus();
+}
+
+/* ---------- editor ---------- */
+
+const cls = () => state.doc.classes.find((c) => c.name === state.cls);
+const splitList = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+function isoWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return Math.ceil(((d - new Date(Date.UTC(d.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+}
+
+function lessonRow(day, lesson) {
+  const tr = h("tr", {},
+    h("td", { class: "n" }, h("input", { type: "number", min: 1, max: 12, value: lesson.n, "aria-label": "Номер уроку",
+      oninput: (e) => { lesson.n = Number(e.target.value); markDirty(); } })),
+    h("td", {}, h("input", { value: lesson.name, maxlength: 80, "aria-label": "Предмет",
+      oninput: (e) => { lesson.name = e.target.value; markDirty(); } })),
+    h("td", {}, h("input", { value: (lesson.rooms || []).join(", "), "aria-label": "Кабінет",
+      oninput: (e) => { lesson.rooms = splitList(e.target.value); markDirty(); } })),
+    h("td", {}, h("input", { value: (lesson.teachers || []).join(", "), "aria-label": "Вчителі",
+      oninput: (e) => { lesson.teachers = splitList(e.target.value); markDirty(); } })),
+    h("td", {}, h("select", { "aria-label": "Тиждень", value: String(lesson.week || 0),
+      onchange: (e) => { lesson.week = Number(e.target.value); markDirty(); } },
+      h("option", { value: "0" }, "Щотижня"), h("option", { value: "1" }, "Тиждень A"), h("option", { value: "2" }, "Тиждень B"))),
+    h("td", { class: "g" }, h("input", { type: "number", min: 0, max: 9, value: lesson.g || 0, "aria-label": "Група",
+      oninput: (e) => { lesson.g = Number(e.target.value); markDirty(); } })),
+    h("td", {}, h("button", { type: "button", class: "danger", "aria-label": "Видалити урок",
+      onclick: () => { const list = cls().days[day]; list.splice(list.indexOf(lesson), 1); markDirty(); render(); } }, "×")));
+  return tr;
+}
+
+function renderLessons(root) {
+  const doc = state.doc;
+
+  const select = h("select", { "aria-label": "Клас", onchange: (e) => { state.cls = e.target.value; render(); } },
+    doc.classes.map((c) => h("option", { value: c.name }, c.name)));
+  if (state.cls) select.value = state.cls;
+
+  const addClass = () => {
+    const name = (prompt("Назва нового класу, наприклад 5-Г") || "").trim();
+    if (!name) return;
+    if (doc.classes.some((c) => c.name === name)) return alert("Такий клас уже є");
+    doc.classes.push({ name, days: {} });
+    state.cls = name; markDirty(); render();
+  };
+  const rename = () => {
+    const name = (prompt("Нова назва класу", state.cls) || "").trim();
+    if (!name || name === state.cls) return;
+    if (doc.classes.some((c) => c.name === name)) return alert("Такий клас уже є");
+    cls().name = name; state.cls = name; markDirty(); render();
+  };
+  const remove = () => {
+    if (!confirm(`Видалити клас ${state.cls} разом з розкладом?`)) return;
+    doc.classes = doc.classes.filter((c) => c.name !== state.cls);
+    state.cls = doc.classes[0]?.name ?? null; markDirty(); render();
+  };
+
+  root.append(h("div", { class: "row" },
+    doc.classes.length ? select : null,
+    h("button", { type: "button", onclick: addClass }, "Додати клас"),
+    state.cls ? h("button", { type: "button", onclick: rename }, "Перейменувати") : null,
+    state.cls ? h("button", { type: "button", class: "danger", onclick: remove }, "Видалити клас") : null));
+
+  if (!state.cls) {
+    root.append(h("p", { class: "empty" }, "Класів ще немає. Натисніть «Імпорт з rozklad.org» або додайте клас вручну."));
+    return;
+  }
+
+  root.append(h("div", { class: "days", role: "group", "aria-label": "День" },
+    [1, 2, 3, 4, 5].map((d) => h("button", { type: "button", "aria-pressed": String(d === state.day),
+      onclick: () => { state.day = d; render(); } }, DAYS[d]))));
+
+  const c = cls();
+  const list = (c.days[state.day] ||= []);
+  const head = ["№", "Предмет", "Кабінет", "Вчителі", "Тиждень", "Група", ""];
+  root.append(h("div", { class: "scroll" }, h("table", {},
+    h("thead", {}, h("tr", {}, head.map((t) => h("th", {}, t)))),
+    h("tbody", {}, list.map((l) => lessonRow(state.day, l))))));
+
+  root.append(h("p", {}, h("button", { type: "button", onclick: () => {
+    const next = list.reduce((m, l) => Math.max(m, l.n), 0) + 1;
+    list.push({ n: Math.min(next, 12), name: "", rooms: [], teachers: [], week: 0, g: 0 });
+    markDirty(); render();
+  } }, "Додати урок")));
+  root.append(h("p", { class: "hint" }, "Кілька кабінетів чи вчителів розділяйте комами. «Група» 0 означає весь клас. Порядок уроків упорядкується під час збереження."));
+}
+
+function renderBells(root) {
+  const bells = state.doc.bells;
+  const rows = [];
+  for (let n = 1; n <= 10; n++) {
+    const b = bells[n] || ["", ""];
+    const set = (i) => (e) => {
+      const cur = state.doc.bells[n] || ["", ""];
+      cur[i] = e.target.value;
+      if (cur[0] || cur[1]) state.doc.bells[n] = cur; else delete state.doc.bells[n];
+      markDirty();
+    };
+    rows.push(h("tr", {}, h("td", {}, `${n} урок`),
+      h("td", {}, h("input", { type: "time", value: b[0], "aria-label": `Початок ${n} уроку`, oninput: set(0) })),
+      h("td", {}, h("input", { type: "time", value: b[1], "aria-label": `Кінець ${n} уроку`, oninput: set(1) }))));
+  }
+  root.append(
+    h("div", { class: "scroll" }, h("table", { style: "max-width:26rem" },
+      h("thead", {}, h("tr", {}, ["Урок", "Початок", "Кінець"].map((t) => h("th", {}, t)))), h("tbody", {}, rows))),
+    h("p", { class: "hint" }, "Порожні поля означають, що час цього уроку не показується."));
+}
+
+function renderSettings(root) {
+  const doc = state.doc;
+  const today = new Date();
+  const weekInfo = h("p", { class: "hint" });
+  const refresh = () => {
+    const odd = isoWeek(today) % 2 === 1;
+    const isA = (doc.weekAParity === "odd") === odd;
+    weekInfo.textContent = `Зараз ISO-тиждень №${isoWeek(today)}: це тиждень ${isA ? "A" : "B"}. Якщо на сайті навпаки, змініть значення вище.`;
+  };
+  refresh();
+  root.append(
+    h("label", { class: "field" }, "Назва закладу",
+      h("input", { value: doc.title, maxlength: 100, oninput: (e) => { doc.title = e.target.value; markDirty(); } })),
+    h("label", { class: "field" }, "Коли тиждень A",
+      h("select", { value: doc.weekAParity, onchange: (e) => { doc.weekAParity = e.target.value; markDirty(); refresh(); } },
+        h("option", { value: "odd" }, "Непарні ISO-тижні"), h("option", { value: "even" }, "Парні ISO-тижні"))),
+    weekInfo);
+}
+
+async function save() {
+  if (state.busy) return;
+  state.busy = true; status("Збереження…");
+  try {
+    const { doc } = await api("/api/save", "POST", { doc: state.doc, baseUpdatedAt: state.base });
+    state.doc = doc; state.base = doc.updatedAt; state.dirty = false;
+    if (!doc.classes.some((c) => c.name === state.cls)) state.cls = doc.classes[0]?.name ?? null;
+    render(); status("Збережено", "ok");
+  } catch (e) {
+    status(e.message, "err");
+    if (e.status === 401) renderLogin("Сесія завершилась. Увійдіть знову");
+  } finally { state.busy = false; }
+}
+
+async function importSite() {
+  if (!confirm("Імпорт замінить розклад усіх класів даними з rozklad.org. Ручні правки буде втрачено. Продовжити?")) return;
+  state.busy = true; status("Імпорт…");
+  try {
+    const { doc } = await api("/api/import", "POST", {});
+    state.doc = doc; state.base = doc.updatedAt; state.dirty = false;
+    state.cls = doc.classes[0]?.name ?? null;
+    render(); status(`Імпортовано класів: ${doc.classes.length}`, "ok");
+  } catch (e) {
+    status(e.message, "err");
+  } finally { state.busy = false; }
+}
+
+async function logout() {
+  if (state.dirty && !confirm("Є незбережені зміни. Вийти без збереження?")) return;
+  state.dirty = false;
+  await api("/api/login", "DELETE").catch(() => {});
+  renderLogin();
+}
+
+function render() {
+  const tabs = [["lessons", "Розклад"], ["bells", "Дзвінки"], ["settings", "Налаштування"]];
+  const body = h("div");
+  if (state.tab === "lessons") renderLessons(body);
+  else if (state.tab === "bells") renderBells(body);
+  else renderSettings(body);
+
+  const prevStatus = $("#status")?.textContent ?? "";
+  const prevClass = $("#status")?.className ?? "";
+  $("#app").replaceChildren(
+    h("div", { class: "bar" },
+      h("h1", {}, "Адмінка розкладу"),
+      h("div", { class: "actions" },
+        h("span", { id: "status", role: "status" }, prevStatus),
+        h("button", { id: "save", class: "primary", type: "button", disabled: !state.dirty, onclick: save }, "Зберегти"),
+        h("button", { type: "button", onclick: importSite }, "Імпорт з rozklad.org"),
+        h("button", { type: "button", onclick: logout }, "Вийти"))),
+    h("div", { class: "tabs", role: "group", "aria-label": "Розділ" },
+      tabs.map(([id, label]) => h("button", { type: "button", "aria-pressed": String(state.tab === id),
+        onclick: () => { state.tab = id; render(); } }, label))),
+    body);
+  $("#status").className = prevClass;
+}
+
+async function boot() {
+  try {
+    const { admin } = await api("/api/login");
+    if (!admin) return renderLogin();
+    const doc = await api("/api/schedule?fresh=1");
+    state.doc = doc; state.base = doc.updatedAt; state.dirty = false;
+    state.cls = doc.classes[0]?.name ?? null;
+    render();
+  } catch (e) {
+    $("#app").replaceChildren(h("p", { class: "empty", role: "alert" }, e.message));
+  }
+}
+
+boot();
+</script>
+</body>
+</html>

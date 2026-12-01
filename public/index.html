@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Розклад</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&display=swap&subset=cyrillic">
+<style>
+:root {
+  --paper: #f2f4ef; --card: #fbfcf9; --ink: #1b2430; --mute: #667085;
+  --rule: #cfd6ca; --brass: #a45f00; --brass-soft: #f5e6c4; --room: #244a7c;
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #10151b; --card: #171e26; --ink: #e7ebef; --mute: #93a0ae;
+    --rule: #2b3541; --brass: #f0b45a; --brass-soft: #3a2c14; --room: #8db4e8;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0; min-height: 100vh; color: var(--ink); background: var(--paper);
+  font: 400 1rem/1.4 var(--font);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main { max-width: 34rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+.school { margin: 0; color: var(--mute); font-size: .875rem; }
+
+.classpick { position: relative; display: inline-block; margin: .15rem 0 1rem; }
+.classpick select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink);
+  font: 700 3rem/1.1 var(--font); letter-spacing: -.02em; padding: 0 2.2rem 0 0; cursor: pointer; border-radius: .4rem;
+}
+.classpick::after {
+  content: ""; position: absolute; right: .35rem; top: 50%; width: .6rem; height: .6rem; margin-top: -.5rem;
+  border-right: 3px solid var(--brass); border-bottom: 3px solid var(--brass); transform: rotate(45deg); pointer-events: none;
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.seg { display: grid; gap: 2px; padding: 2px; background: var(--rule); border-radius: .75rem; margin-bottom: .6rem; }
+.seg.days { grid-template-columns: repeat(5, 1fr); }
+.seg.weeks { grid-template-columns: repeat(2, 1fr); }
+.seg button {
+  position: relative; border: 0; background: var(--card); color: var(--ink); font: 500 .95rem var(--font);
+  padding: .6rem 0; border-radius: .6rem; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); font-weight: 700; }
+.seg button.now::after {
+  content: ""; position: absolute; top: .35rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--brass);
+}
+button:focus-visible, select:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+
+ol.lessons { list-style: none; margin: 1.4rem 0 0; padding: 0; }
+.lesson {
+  --time: 3.4rem; --gap: .6rem; --node: 2rem; --pad: .8rem;
+  position: relative; display: grid; grid-template-columns: var(--time) var(--node) 1fr auto; gap: 0 var(--gap);
+  padding: var(--pad) 0;
+}
+.lesson::before {
+  content: ""; position: absolute; width: 2px; background: var(--rule); top: 0; bottom: 0;
+  left: calc(var(--time) + var(--gap) + var(--node) / 2 - 1px);
+}
+.lesson:first-child::before { top: calc(var(--pad) + var(--node) / 2); }
+.lesson:last-child::before { bottom: auto; height: calc(var(--pad) + var(--node) / 2); }
+.lesson:only-child::before { display: none; }
+.time { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.15; padding-top: .1rem; }
+.time b { display: block; font-weight: 700; }
+.time span { color: var(--mute); font-size: .8125rem; }
+.node {
+  position: relative; z-index: 1; width: var(--node); height: var(--node); border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: .9rem;
+  background: var(--paper); border: 2px solid var(--rule);
+}
+.lesson.now .node { background: var(--brass); border-color: var(--brass); color: var(--paper); }
+.lesson.next .node { border-color: var(--brass); color: var(--brass); }
+.name { font-weight: 700; font-size: 1.0625rem; }
+.tag, .state {
+  display: inline-block; margin-left: .45rem; padding: 0 .4rem; border-radius: .35rem;
+  font-size: .75rem; font-weight: 500; vertical-align: .1rem; border: 1px solid var(--rule); color: var(--mute);
+}
+.state { border-color: var(--brass); color: var(--brass); }
+.lesson.now .state { background: var(--brass-soft); }
+.teachers { color: var(--mute); font-size: .875rem; }
+.room { font-weight: 700; color: var(--room); text-align: right; padding-left: .5rem; max-width: 7rem; }
+
+.msg { margin: 2rem 0; color: var(--mute); }
+.msg button { margin-top: .6rem; font: 700 .95rem var(--font); padding: .55rem 1rem; border-radius: .6rem; border: 2px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+.foot { margin-top: 2rem; color: var(--mute); font-size: .8125rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="school" id="school">Розклад</p>
+  <label class="classpick"><span class="sr">Клас</span><select id="cls" disabled></select></label>
+  <div class="seg days" id="days" role="group" aria-label="День тижня"></div>
+  <div class="seg weeks" id="weeks" role="group" aria-label="Тиждень" hidden></div>
+  <div id="out" aria-live="polite"><p class="msg">Завантаження…</p></div>
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+const DAYS = [null, "Пн", "Вт", "Ср", "Чт", "Пт"];
+const $ = (id) => document.getElementById(id);
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
+
+function isoWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return Math.ceil(((d - new Date(Date.UTC(d.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7);
+}
+const weekOf = (date, parity) => ((isoWeek(date) % 2 === 1) === (parity === "odd") ? 1 : 2);
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+
+// On the weekend we show the coming school week.
+function schoolDate() {
+  const d = new Date();
+  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
+  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+const state = { doc: null, cls: null, day: 1, week: 1, currentWeek: 1 };
+
+function currentClass() {
+  return state.doc.classes.find((c) => c.name === state.cls);
+}
+
+function renderPickers() {
+  const cls = currentClass();
+  const today = new Date().getDay();
+  $("days").replaceChildren(...[1, 2, 3, 4, 5].map((d) =>
+    h("button", {
+      type: "button", "aria-pressed": String(d === state.day),
+      class: d === today && state.week === state.currentWeek ? "now" : "",
+      onclick: () => { state.day = d; render(); },
+    }, DAYS[d])));
+
+  const alternates = Object.values(cls?.days || {}).some((list) => list.some((l) => l.week));
+  $("weeks").hidden = !alternates;
+  if (alternates) {
+    $("weeks").replaceChildren(...[1, 2].map((w) =>
+      h("button", {
+        type: "button", "aria-pressed": String(w === state.week),
+        class: w === state.currentWeek ? "now" : "",
+        onclick: () => { state.week = w; render(); },
+      }, `Тиждень ${w === 1 ? "A" : "B"}`)));
+  }
+}
+
+function renderLessons() {
+  const cls = currentClass();
+  const bells = state.doc.bells || {};
+  const lessons = (cls?.days?.[state.day] || [])
+    .filter((l) => !l.week || l.week === state.week)
+    .sort((a, b) => a.n - b.n || a.g - b.g);
+
+  if (!lessons.length) {
+    $("out").replaceChildren(h("p", { class: "msg" }, "Уроків немає."));
+    return;
+  }
+
+  const live = new Date().getDay() === state.day && state.week === state.currentWeek;
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const spanOf = (l) => bells[l.n] && [toMin(bells[l.n][0]), toMin(bells[l.n][1])];
+  const nextIdx = live ? lessons.findIndex((l) => spanOf(l) && spanOf(l)[0] > nowMin) : -1;
+  const hasNow = live && lessons.some((l) => spanOf(l) && spanOf(l)[0] <= nowMin && nowMin < spanOf(l)[1]);
+
+  $("out").replaceChildren(h("ol", { class: "lessons" }, lessons.map((l, i) => {
+    const span = spanOf(l);
+    const status = !live || !span ? "" : span[0] <= nowMin && nowMin < span[1] ? "now" : !hasNow && i === nextIdx ? "next" : "";
+    const b = bells[l.n];
+    return h("li", { class: `lesson ${status}` },
+      h("div", { class: "time" }, b ? [h("b", {}, b[0]), h("span", {}, b[1])] : null),
+      h("div", { class: "node" }, String(l.n)),
+      h("div", { class: "body" },
+        h("div", {},
+          h("span", { class: "name" }, l.name),
+          l.g ? h("span", { class: "tag" }, `гр. ${l.g}`) : null,
+          status ? h("span", { class: "state" }, status === "now" ? "зараз" : "далі") : null),
+        l.teachers?.length ? h("div", { class: "teachers" }, l.teachers.join(", ")) : null),
+      h("div", { class: "room" }, (l.rooms || []).join(", ")));
+  })));
+}
+
+function render() {
+  renderPickers();
+  renderLessons();
+}
+
+function fillClassSelect() {
+  const sel = $("cls");
+  sel.replaceChildren(...state.doc.classes.map((c) => h("option", { value: c.name }, c.name)));
+  sel.value = state.cls;
+  sel.disabled = false;
+}
+
+function init(doc) {
+  state.doc = doc;
+  document.title = doc.title || "Розклад";
+  $("school").textContent = doc.title || "Розклад";
+
+  if (!doc.classes.length) {
+    $("out").replaceChildren(h("p", { class: "msg" }, "Розклад ще не додано."));
+    return;
+  }
+  const wanted = decodeURIComponent(location.hash.slice(1)) || store.get("class");
+  state.cls = doc.classes.some((c) => c.name === wanted) ? wanted : doc.classes[0].name;
+  const d = schoolDate();
+  state.day = d.getDay();
+  state.currentWeek = state.week = weekOf(d, doc.weekAParity);
+
+  fillClassSelect();
+  render();
+  if (doc.updatedAt) {
+    $("foot").textContent = "Оновлено " + new Date(doc.updatedAt).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" });
+  }
+}
+
+$("cls").addEventListener("change", (e) => {
+  state.cls = e.target.value;
+  store.set("class", state.cls);
+  history.replaceState(null, "", "#" + encodeURIComponent(state.cls));
+  render();
+});
+
+async function load() {
+  try {
+    const r = await fetch("/api/schedule");
+    if (!r.ok) throw new Error(String(r.status));
+    const doc = await r.json();
+    store.set("doc", JSON.stringify(doc));
+    init(doc);
+  } catch {
+    const cached = store.get("doc");
+    if (cached) {
+      try { init(JSON.parse(cached)); $("foot").textContent = "Немає звʼязку. Показано збережену копію."; return; } catch { /* fall through */ }
+    }
+    $("out").replaceChildren(h("div", { class: "msg" }, "Не вдалося завантажити розклад.", h("br"), h("button", { type: "button", onclick: load }, "Спробувати ще раз")));
+  }
+}
+
+load();
+setInterval(() => { if (state.doc?.classes.length && !document.hidden) renderLessons(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state.doc?.classes.length) render(); });
+</script>
+</body>
+</html>
